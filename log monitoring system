@@ -1,0 +1,228 @@
+import pandas as pd    #import pandas library
+f1=pd.read_csv('FFFI.csv')  #load data
+f1['created_at']=pd.to_datetime(f1['created_at']) #change datatype to datetime
+f1['year']=f1['created_at'].dt.year #extract year from created_at table
+f1['month']=f1['created_at'].dt.month #extract month from created_at table
+f1['day']=f1['created_at'].dt.day #extract day from created_at table
+f1['hour']=f1['created_at'].dt.hour #extract hour from created_at table
+f1['weekday']=f1['created_at'].dt.weekday #extract weekday from created_at table
+f1['is_mobile'] = f1['user_agent'].str.contains("Mobile", case=False) #check is mobile word exist in column if yes then true
+f1['browser'] = f1['user_agent'].str.extract(r'(Chrome|Firefox|Safari|Edge)') # extract the browser option
+f1['os'] = f1['user_agent'].str.extract(r'(Windows|Linux|Android|Mac OS|iOS)')#extract differnt option oof os create new column
+f1['target'] = f1['target'].str.lower().str.strip() #convert into lower case and remove extra spaces
+f1['description'] = f1['description'].str.strip() #remove extra spaces
+f1[['ip1', 'ip2', 'ip3', 'ip4']] = f1['ip_address'].str.split('.', expand=True) # split ip_adrees into 4 differnt columns
+print(f1)
+total_action_count=f1.groupby('admin_id')['target'].count().reset_index(name='total_action_count') #group target by admin_id
+print(total_action_count)
+ip_counts = f1.groupby('admin_id')['ip_address'].nunique().reset_index(name='unique_ips')#group ip_addess by admin_id and short by uniq ip
+f1 = f1.merge(ip_counts, on='admin_id') #add into dataset according to admin_id
+print(ip_counts)
+total_target_count=f1.groupby('target')['admin_id'].count().reset_index(name='total_target_count')#group admin_id by target
+f1 = f1.merge(total_target_count, on='target')#add into dataset
+print(total_target_count)
+from sklearn.preprocessing import LabelEncoder #import liabrray for label encoding
+encoder = LabelEncoder() #inicialize label encoding
+f1['target_encoded'] = encoder.fit_transform(f1['target']) #apply model to column target
+f1['os_encoded'] = encoder.fit_transform(f1['os'])#apply model to column os
+f1['browser_encoded'] = encoder.fit_transform(f1['browser'])#apply model to column browser
+f1['is_mobile_encoded'] = encoder.fit_transform(f1['is_mobile'])#apply model to column is_mobile
+print(f1)
+admin_map = {
+    32: 'Vivekkumar Varma',
+    34: 'Om Dongaonkar',   #insert new column map as per id  given
+    33: 'Sneha Yadav',
+    44: 'Ajit Chhanwal',
+    37: 'Paramjeet Singh',
+    36: 'Vivekkumar Varma'
+}
+f1['admin_name'] = f1['admin_id'].map(admin_map) #map the admin_name as per admin_id
+print(f1)
+import pandas as pd
+from sentence_transformers import SentenceTransformer  #import library for vector encoding
+model = SentenceTransformer('all-MiniLM-L6-v2')  #vector encoding of description table as per model all minilm l6 v2
+f1['vector'] = list(model.encode(f1['description']))
+print(f1)
+import numpy as np
+from sklearn.ensemble import IsolationForest  #import library for isolation forest
+X = np.stack(f1['vector'].values) #put vector values into stack
+clf = IsolationForest(contamination=0.001, random_state=42) #incialization with 5 percent anomalies can present
+f1['is_anomaly'] = clf.fit_predict(X) # apply fit_predict method for  prdict anomalies
+anomalies = f1[f1['is_anomaly'] == -1]
+print(f"Found {len(anomalies)} anomalies.")
+print(anomalies[['description','is_anomaly','admin_name']].head())
+print(f1.loc[f1['is_anomaly'] == -1, 'admin_name']) #return anomalies name
+f1['anomaly_score'] = clf.decision_function(X) #return anomaly score
+print(f1['anomaly_score'].head())
+print(f1.sample(50))
+pd.set_option('display.max_columns', 30) # use to see entire dataset
+pd.set_option('display.width', 7000)
+print(f1)
+f1['is_browser_anomaly'] = (f1.groupby('admin_id')['browser_encoded']
+    .transform(lambda x: x != x.shift(1)) & f1.groupby('admin_id')['browser_encoded'].transform(lambda x: x.shift(1).notna())
+).astype(int) # return admin id whose browser changed
+f1['is_browser_anomaly'] = f1['is_browser_anomaly'].astype(int)
+f1['is_os_anomaly'] = (
+    f1.groupby('admin_id')['os_encoded']
+    .transform(lambda x: x != x.shift(1)) & f1.groupby('admin_id')['os_encoded'].transform(lambda x: x.shift(1).notna())
+).astype(int)  # return admin id whose os  changed
+f1['is_os_anomaly'] = f1['is_os_anomaly'].astype(int)
+unique_names = f1.loc[f1['is_os_anomaly'] == 1, 'admin_name'].unique() #return unique admin_name is is_os_anomaly equal to 1
+print(unique_names)
+unique_names2 = f1.loc[f1['is_browser_anomaly'] == 1, 'admin_name'].unique() #return unique admin_name is is_browser_anomaly equal to 1
+print(unique_names2)
+admin_ids = [32, 33, 34, 46, 37, 44]
+f1['status'] = f1['hour'].apply(lambda h: 1 if (h < 10 or h > 20) else 0) #if admin_id works in between 1oam and 8pm then its normal if not cinsider as anomaly
+print(f1[['created_at', 'hour', 'status']])
+import pandas as pd
+import numpy as np
+from sklearn.preprocessing import StandardScaler #import liabrary for lof
+from sklearn.neighbors import LocalOutlierFactor
+features = [
+    "weekday",
+ "total_target_count",
+    "target_encoded","is_mobile_encoded",
+]
+
+X = f1[features].values
+
+scaler = StandardScaler() # inicialize standardscalar
+X_scaled = scaler.fit_transform(X)
+
+lof = LocalOutlierFactor(n_neighbors=20, contamination=0.001) # inicilize lof with 1 percent anomalies
+y_pred = lof.fit_predict(X_scaled)   # +1 = normal, -1 = anomaly
+lof_scores = -lof.negative_outlier_factor_  #if negative lof then anomaly
+f1["lof_score"] = lof_scores
+f1["lof_pred"] = y_pred
+
+low_thr = np.percentile(f1["lof_score"], 50)
+high_thr = np.percentile(f1["lof_score"], 90)
+
+def risk_level(score):
+    if score < low_thr: # if lof lower than 50 them low risk level
+        return "Low"
+    elif score < high_thr: #if lof less then 90 then medium
+        return "Medium"
+    else:
+        return "High" #if lof high then 90 then high
+
+f1["risk"] = f1["lof_score"].apply(risk_level)
+print(f1[["id","admin_id","target","risk","lof_score"]].head())
+import matplotlib.pyplot as plt
+plt.scatter(f1["risk"], f1["admin_name"], c="steelblue", edgecolors="k")
+plt.xlabel("Risk")
+plt.ylabel("Target")
+plt.title("Risk vs Target Scatter Plot")
+plt.show()
+print(f1.describe())
+f10=f1[f1.target_encoded==0]
+f11=f1[f1.target_encoded==1]
+f12=f1[f1.target_encoded==2]
+
+
+import requests #import library for location extraction from ip
+import time
+
+def get_locations_safely(df):
+    unique_ips = df['ip_address'].dropna().unique().tolist() #extract unique ips
+    results_map = {} #create empty set
+
+    for i in range(0, len(unique_ips), 100):  #at a time 100 ips can send to url
+        batch = unique_ips[i:i + 100]
+        try:
+            response = requests.post("http://ip-api.com/batch", json=batch)
+
+            if response.status_code == 200:
+                try:
+                    data = response.json()
+                    for item in data:
+                        if item.get('status') == 'success':
+
+                            results_map[item['query']] = f"{item.get('city','Unknown')}, {item.get('country','Unknown')}, {item.get('isp','Unknown')}" # get city and contry and isp which is internet service point
+                        else:
+                            results_map[item['query']] = "Lookup Failed"
+                    print(f"Processed batch {i // 100 + 1} successfully.")
+                except ValueError:
+                    print("Error: Received invalid response (likely an HTML block page).")
+                    print(response.text[:200])  # Debug snippet
+            else:
+                print(f"Server error {response.status_code}. You may be temporarily banned.")
+            time.sleep(6)
+
+        except Exception as e:
+            print(f"Connection failed: {e}")
+            time.sleep(10)
+
+    df['location_result'] = df['ip_address'].map(results_map).fillna("Not Found") #map location as per ips into dataset
+    return df
+
+f1 = get_locations_safely(f1)
+print(f1[['ip_address', 'location_result']])
+pd.set_option('display.max_columns', 30)
+pd.set_option('display.width', 10000)
+
+
+
+def flag_ip_anomalies(df):
+
+    df = df.sort_values(by=['admin_id'])
+    df['is_anomaly_ip'] = False
+    df['ip_change_event'] = None
+
+    for admin, group in df.groupby('admin_id'): #group as per admin_id
+        baseline_ip = None
+        anomaly_flag = False
+
+        for idx, row in group.iterrows():#iterate by rows
+            current_ip = row['ip_address']
+
+            if baseline_ip is None:
+
+                baseline_ip = current_ip
+                df.at[idx, 'is_anomaly_ip'] = False
+            else:
+                if current_ip != baseline_ip:
+                    anomaly_flag = True
+                    df.at[idx, 'is_anomaly_ip'] = True
+                    df.at[idx, 'ip_change_event'] = f"{baseline_ip} → {current_ip}"
+                    baseline_ip = current_ip
+                else:
+                    df.at[idx, 'is_anomaly_ip'] = anomaly_flag
+
+    return df
+
+
+f1 = flag_ip_anomalies(f1)
+print(f1[['admin_id', 'is_anomaly_ip']])
+'''y_true = [f1[['id','admin_id','vector','os_encoded','ip1','ip2','ip3','ip4','browser_encoded','total_target_count','target_encoded']]] # Actual classes
+y_pred = [f1[['is_anomaly','anomaly_score' , 'status','risk' ,'lof_score' ,'location_result']]] # Predicted classes'''
+'''from sklearn.metrics import confusion_matrix
+y_true = f1['target_encoded']
+y_pred = f1['is_anomaly']
+
+cm = confusion_matrix(y_true, y_pred)
+print(cm)'''
+import numpy as np
+from sklearn.ensemble import IsolationForest
+from sklearn.svm import OneClassSVM
+from sklearn.neighbors import LocalOutlierFactor
+
+features = ["browser_encoded","is_mobile_encoded","status",
+            "anomaly_score","lof_score","is_browser_anomaly","is_os_anomaly","is_anomaly_ip"]#ensemble lerning merge also algo to find better result
+X = f1[features]
+iso = IsolationForest(contamination=0.05, random_state=42)
+svm = OneClassSVM(nu=0.05, kernel="rbf")
+lof = LocalOutlierFactor(n_neighbors=20, contamination=0.05)
+
+iso_pred = iso.fit_predict(X)
+svm_pred = svm.fit_predict(X)
+lof_pred = lof.fit_predict(X)
+
+preds = np.vstack([iso_pred, svm_pred, lof_pred]).T
+
+final_pred = (np.sum(preds == -1, axis=1) >= 2).astype(int)
+f1["ensemble_anomaly"] = final_pred
+anomalies_final=f1[f1['ensemble_anomaly']==1]
+print(len(anomalies_final))
+
+print(anomalies_final[['description','ensemble_anomaly','admin_name','admin_id']].sample(58))
