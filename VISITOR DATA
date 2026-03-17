@@ -1,0 +1,86 @@
+import dash
+from dash import dcc, html
+from dash.dependencies import Input, Output
+import plotly.express as px
+import plotly.graph_objects as go
+import pandas as pd
+
+data=pd.read_csv('visitors_2026_1771309167728.csv')
+import pandas as pd
+import dash
+from dash import dcc, html
+from dash.dependencies import Input, Output
+import plotly.express as px
+
+df = pd.DataFrame(data)
+df.dropna(subset=['ID', 'Page Location'], inplace=True)
+df.drop(['Name', 'MAC'], axis=1, inplace=True)
+df['new_data'] = df['Page Location'].str.split('?').str[0]
+df['new_data1'] = df['new_data'].str.split('.').str[0]
+grouped_data = df.groupby('new_data1')['ID'].count().reset_index()
+grouped_data1 = df.groupby('Country')['ID'].count().reset_index()
+grouped_data1.rename(columns={'ID': 'ID_count'}, inplace=True)
+print(grouped_data1)
+grouped_data2 = df.groupby('State')['ID'].count().reset_index()
+grouped_data2.rename(columns={'ID': 'ID_count'}, inplace=True)
+print(grouped_data2)
+grouped_data3 = df.groupby('City')['ID'].count().reset_index()
+grouped_data3.rename(columns={'ID': 'ID_count'}, inplace=True)
+print(grouped_data3)
+total_ids=df['ID'].count()
+fig1=px.line(grouped_data,x='new_data1', y='ID')
+fig2= go.Figure(go.Indicator(
+    mode = "number",
+    value = total_ids,domain = {'x': [1, 1], 'y': [0, 1]},delta = {'reference': 400, 'increasing': {'color': "green"}},
+    title = {"text": "total visitors"},
+))
+
+app = dash.Dash(__name__)
+import dash_bootstrap_components as dbc
+from dash import Dash, html, Input, Output, callback
+import dash_daq as daq
+
+
+
+app.layout = html.Div([
+    html.H1("VISITORS Dashboard"), dcc.Graph(id='indicator-total', figure=fig2, style={'height': '250px', 'width': '200px'}),
+    dcc.Graph(id='my-graph1',figure=fig1),
+
+
+    dcc.Dropdown(
+        id='metric-dropdown',
+        options=[
+            {'label': 'Country', 'value': 'country'},{'label': 'State', 'value': 'state'},
+            {'label': 'City', 'value': 'city'}
+        ],
+        value='Country'
+    ),
+
+    dcc.Graph(id='my-graph')
+
+])
+
+@app.callback(
+    Output('my-graph', 'figure'),
+    Input('metric-dropdown', 'value')
+)
+
+
+def update_graph(selected_metric):
+     if  selected_metric=='country':
+           fig= px.line(grouped_data1, x="Country", y="ID_count", title=f"Visitors for Country",height=800)
+           fig = px.area(grouped_data1, x="Country", y='ID_count', title="Population Growth of Canada Over Time")
+     elif  selected_metric=='state':
+         fig= px.line(grouped_data2, x="State", y="ID_count", title=f"Visitors for State",height=800)
+         fig = px.area(grouped_data2, x="State", y='ID_count', title="Population Growth of Canada Over Time")
+     elif  selected_metric=='city':
+           fig= px.line(grouped_data3, x='City', y='ID_count',
+                           hover_name="City", markers=True)
+           fig = px.area(grouped_data3, x="City", y='ID_count', title="Population Growth of Canada Over Time")
+
+     else:
+           fig=px.bar()
+     return fig
+
+if __name__ == '__main__':
+    app.run(debug=True)
